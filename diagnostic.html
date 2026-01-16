@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Backend Diagnostic Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            margin-bottom: 20px;
+        }
+        button {
+            background: #4F46E5;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 6px;
+            cursor: pointer;
+            margin-right: 10px;
+        }
+        button:hover {
+            background: #4338CA;
+        }
+        pre {
+            background: #1e293b;
+            color: #e2e8f0;
+            padding: 15px;
+            border-radius: 6px;
+            overflow-x: auto;
+            max-height: 400px;
+        }
+        .status {
+            padding: 10px;
+            border-radius: 6px;
+            margin: 10px 0;
+        }
+        .success {
+            background: #d1fae5;
+            border: 1px solid #10b981;
+            color: #065f46;
+        }
+        .error {
+            background: #fee2e2;
+            border: 1px solid #ef4444;
+            color: #991b1b;
+        }
+        .image-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+            gap: 15px;
+            margin-top: 15px;
+        }
+        .image-card {
+            border: 1px solid #e5e7eb;
+            border-radius: 8px;
+            overflow: hidden;
+            background: white;
+        }
+        .image-card img {
+            width: 100%;
+            height: 200px;
+            object-fit: cover;
+            background: #f3f4f6;
+        }
+        .image-info {
+            padding: 10px;
+            font-size: 12px;
+        }
+        .loading {
+            color: #6366f1;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <h1>🔍 Backend Diagnostic Tool</h1>
+    
+    <div class="container">
+        <h2>Configuration</h2>
+        <p><strong>Apps Script URL:</strong></p>
+        <input type="text" id="scriptUrl" style="width: 100%; padding: 8px; font-family: monospace;" 
+               value="https://script.google.com/macros/s/AKfycby_bnhRZq30N_yC2RPwnGfIk73VxJCH7jRvsESF4yIPZ1p6zw9rjv22RULQG6xHHM8w/exec">
+    </div>
+
+    <div class="container">
+        <h2>Tests</h2>
+        <button onclick="testListPhotos()">📋 Test List Photos (POST)</button>
+        <button onclick="testListPhotosGET()">📋 Test List Photos (GET)</button>
+        <button onclick="clearResults()">🗑️ Clear Results</button>
+        
+        <div id="status"></div>
+        <div id="result"></div>
+        <div id="images"></div>
+    </div>
+
+    <script>
+        function getScriptUrl() {
+            return document.getElementById('scriptUrl').value;
+        }
+
+        function setStatus(message, type = 'loading') {
+            const statusDiv = document.getElementById('status');
+            statusDiv.innerHTML = `<div class="status ${type}">${message}</div>`;
+        }
+
+        function setResult(data) {
+            const resultDiv = document.getElementById('result');
+            resultDiv.innerHTML = `<pre>${JSON.stringify(data, null, 2)}</pre>`;
+        }
+
+        function displayImages(photos) {
+            const imagesDiv = document.getElementById('images');
+            if (!photos || photos.length === 0) {
+                imagesDiv.innerHTML = '<p>No photos to display</p>';
+                return;
+            }
+
+            let html = '<h3>Image Preview</h3><div class="image-grid">';
+            photos.forEach(photo => {
+                const imageUrl = photo.viewUrl || `https://drive.google.com/uc?export=view&id=${photo.id}`;
+                html += `
+                    <div class="image-card">
+                        <img src="${imageUrl}" 
+                             alt="${photo.name}"
+                             onerror="this.style.opacity='0.3'; this.alt='Failed to load';"
+                             onload="console.log('✅ Loaded: ${photo.name}')">
+                        <div class="image-info">
+                            <strong>${photo.name}</strong><br>
+                            ID: ${photo.id}<br>
+                            ${photo.viewUrl ? '✅ Has viewUrl' : '❌ No viewUrl'}
+                        </div>
+                    </div>
+                `;
+            });
+            html += '</div>';
+            imagesDiv.innerHTML = html;
+        }
+
+        async function testListPhotos() {
+            setStatus('📤 Sending POST request...', 'loading');
+            const scriptUrl = getScriptUrl();
+            
+            try {
+                console.log('Testing POST to:', scriptUrl);
+                
+                const response = await fetch(scriptUrl, {
+                    method: 'POST',
+                    body: JSON.stringify({ action: 'list' })
+                });
+                
+                const data = await response.json();
+                console.log('Response:', data);
+                
+                if (data.success) {
+                    setStatus(`✅ Success! Found ${data.photos?.length || 0} photos`, 'success');
+                    setResult(data);
+                    displayImages(data.photos);
+                } else {
+                    setStatus(`❌ API returned error: ${data.message}`, 'error');
+                    setResult(data);
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                
+                // Check if it's a CORS error
+                if (error.message.includes('CORS') || error.name === 'TypeError') {
+                    setStatus(`❌ CORS Error! See CORS_FIX.md for solution. If testing from localhost, try deploying your app or use ngrok.`, 'error');
+                } else {
+                    setStatus(`❌ Fetch failed: ${error.message}`, 'error');
+                }
+                
+                setResult({ 
+                    error: error.message, 
+                    name: error.name,
+                    stack: error.stack,
+                    tip: 'Check CORS_FIX.md for deployment instructions'
+                });
+            }
+        }
+
+        async function testListPhotosGET() {
+            setStatus('📤 Sending GET request...', 'loading');
+            const scriptUrl = getScriptUrl();
+            
+            try {
+                console.log('Testing GET to:', scriptUrl);
+                
+                const response = await fetch(`${scriptUrl}?action=list&t=${Date.now()}`);
+                const data = await response.json();
+                console.log('Response:', data);
+                
+                if (data.success) {
+                    setStatus(`✅ Success! Found ${data.photos?.length || 0} photos`, 'success');
+                    setResult(data);
+                    displayImages(data.photos);
+                } else {
+                    setStatus(`❌ API returned error: ${data.message}`, 'error');
+                    setResult(data);
+                }
+            } catch (error) {
+                console.error('Error:', error);
+                setStatus(`❌ Fetch failed: ${error.message}`, 'error');
+                setResult({ error: error.message, stack: error.stack });
+            }
+        }
+
+        function clearResults() {
+            document.getElementById('status').innerHTML = '';
+            document.getElementById('result').innerHTML = '';
+            document.getElementById('images').innerHTML = '';
+        }
+
+        // Auto-test on load
+        window.onload = () => {
+            console.log('🚀 Diagnostic tool loaded');
+            console.log('Open browser console to see detailed logs');
+        };
+    </script>
+</body>
+</html>
